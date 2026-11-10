@@ -1,0 +1,49 @@
+import Foundation
+
+struct StudyStore {
+    let fileURL: URL
+    let legacyDefaults: UserDefaults
+
+    static func applicationStore() throws -> StudyStore {
+        let directory = try FileManager.default.url(for: .applicationSupportDirectory,
+                                                    in: .userDomainMask,
+                                                    appropriateFor: nil, create: true)
+            .appendingPathComponent("StudyBreakManagement", isDirectory: true)
+        return StudyStore(fileURL: directory.appendingPathComponent("state-v2.json"),
+                          legacyDefaults: .standard)
+    }
+
+    func load() throws -> StudyArchive {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return .migrating(legacyDefaults)
+        }
+        let archive = try JSONDecoder().decode(StudyArchive.self, from: Data(contentsOf: fileURL))
+        guard archive.schemaVersion == 2 else { throw StoreError.unsupportedVersion }
+        let session = archive.session
+        let durations = [archive.totalStudySeconds, archive.previousStudySeconds,
+                         session.accumulatedStudySeconds, session.remainingRestSeconds,
+                         session.restDuration] + archive.records.map(\.studySeconds)
+        let dates = [session.startedAt, session.segmentStartedAt].compactMap { $0 }
+            + archive.records.flatMap { [$0.startedAt, $0.endedAt] }
+        guard durations.allSatisfy({ $0.isFinite && $0 >= 0 }),
+              (1...86_399).contains(archive.settings.restDuration),
+              dates.allSatisfy({ $0.timeIntervalSince1970.isFinite }),
+              session.breakCount >= 0,
+              !session.isActive || session.startedAt != nil,
+              session.status != .running || session.segmentStartedAt != nil
+                || session.studySuspendedInBackground else { throw StoreError.invalidData }
+        return archive
+    }
+
+    func save(_ archive: StudyArchive) throws {
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        try encoder.encode(archive).write(to: fileURL, options: .atomic)
+    }
+
+    enum StoreError: Error {
+        case unsupportedVersion, invalidData
+    }
+}

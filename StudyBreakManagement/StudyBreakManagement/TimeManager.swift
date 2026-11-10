@@ -1,217 +1,229 @@
-//
-//  TimeManager.swift
-//  StudyBreakManagement
-//
-//  Created by 浅井隆佳 on 2020/12/06.
-//
-
 import SwiftUI
-import AudioToolbox //追加インポート
+import Combine
+import AudioToolbox
+import UserNotifications
 
-class TimeManager: ObservableObject {
-    //Pickerで設定した"時間"を格納する変数
-    @Published var hourSelection: Int = 0
-    //Pickerで設定した"分"を格納する変数
-    @Published var minSelection: Int = 10
-    //Pickerで設定した"秒"を格納する変数
-    @Published var secSelection: Int = 0
-    //カウントダウン残り時間
-    @Published var duration: Double = 0
-    
-    @Published var displayedTimeFormat: TimeFormat = .min
-    //タイマーのステータス
-    @Published var timerStatus: TimerStatus = .stopped
-    //1秒ごとに発動するTimerクラスのpublishメソッド
-    var timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
-    //AudioToolboxに格納された音源を利用するためのデータ型でデフォルトのサウンドIDを格納
-    @Published var soundID: SystemSoundID = 1151
-    //soundIDプロパティの値に対応するサウンド名を格納
-    @Published var soundName: String = "Beat"
-    //アラーム音オン/オフの設定
-    @Published var isAlarmOn: Bool = true
-    //バイブレーションON/OFFの設定
-    @Published var isVibrationOn: Bool = true
-    //プログレスバー表示ON/OFFの設定
-    @Published var isProgressBarOn: Bool = true
-    //エフェクトアニメーション表示ON/OFFの設定
-    @Published var isEffectAnimationOn: Bool = true
-    
-    //StopWatch or Timer の切り替え
-    @Published var studyBreakStatus: StudyBreakStatus = .sw
-    //ワーク中の時間
-    @Published var nowStudyTime: Double = 0
-    //sumStudyTIme: 0, totalStudyTime: 1, maxValu: 2(pickerViewから取る休憩時間)
-    @Published var studyTime: [Double] = [0, 0, 0]
-    //リセットボタンフラグ
-    @Published var resetButton: Bool = false
-    //ワーク回数
-    @Published var workNum: Int = 0
-    //TabBarの状態
-    @Published var tabNum: Int = 0
-    //日付を獲得する
-    @Published var dt: Date = Date()
-    //日付を日本に合わせるためのフォーマット
-    @Published var dateFormatter = DateFormatter()
-    //起動時のフラグ
-    @Published var firstOpenFlug: Bool = false
-    
-//    //一定期間内の学習時間を記憶する配列(0: Total, 1: Day, 2: Week, 3: Month, 4: Year)
-//    @Published var StudyTime: [Double] = [0, 0, 0, 0, 0]
-//    //現在の日付を格納する配列
-//    @Published var DateString: [String] = ["", "", "", ""]
-    
-    
-    
-    
-    func setTimer() {
-        //残り時間をPickerから取得した時間・分・秒の値をすべて秒換算する
-        duration = Double(hourSelection * 3600 + minSelection * 60 + secSelection)
-        if duration != 0 {
-            studyTime[2] = duration
+@MainActor
+final class TimeManager: ObservableObject {
+    @Published private(set) var archive: StudyArchive
+    private var now = Date()
+    @Published private(set) var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @Published private(set) var notificationError: String?
+    @Published private(set) var storageError: String?
+    @Published private(set) var storageAvailable = true
+    @Published var selectedTab = 0
+    @Published var restDidFinish = false
+
+    private let store: StudyStore?
+    private let center = UNUserNotificationCenter.current()
+    private let notificationDelegate = ForegroundNotificationDelegate()
+    private var notificationTask: Task<Void, Never>?
+    private var notificationIdentifier: String?
+    private var isForeground = false
+
+    var session: StudySession { archive.session }
+    var settings: AppSettings { archive.settings }
+
+    init() {
+        let date = Date()
+        var loadedStore: StudyStore?
+        var loadedArchive = StudyArchive()
+        var loadFailed = false
+        do {
+            let candidate = try StudyStore.applicationStore()
+            loadedArchive = try candidate.load()
+            loadedStore = candidate
+        } catch {
+            loadFailed = true
         }
-        
-        if duration < 60 {
-            displayedTimeFormat = .sec
-        } else if duration < 3600 {
-            displayedTimeFormat = .min
+        loadedArchive.session.enterForeground(at: date)
+        restDidFinish = loadedArchive.session.completeRestIfNeeded(at: date)
+        archive = loadedArchive
+        store = loadedStore
+        now = date
+        if loadFailed {
+            storageAvailable = false
+            storageError = "保存データを読み込めませんでした。元のデータは保持されています。アプリを再起動してお試しください。"
+        }
+        center.delegate = notificationDelegate
+        center.removeAllPendingNotificationRequests()
+        persist()
+    }
+
+    func tick() {
+        guard isForeground, session.status == .running else { return }
+        now = Date()
+        if archive.session.completeRestIfNeeded(at: now) {
+            restDidFinish = true
+            updateNotification()
+            if settings.alarmOn { AudioServicesPlaySystemSound(settings.soundID) }
+            if settings.vibrationOn { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
+            updateScreenAwake()
+            persist()
+        }
+    }
+
+    func toggleRunning() {
+        guard storageAvailable else { return }
+        now = Date()
+        if archive.session.completeRestIfNeeded(at: now) {
+            restDidFinish = true
+            didChangeSession()
+            return
+        }
+        if session.status == .running {
+            archive.session.pause(at: now)
         } else {
-            displayedTimeFormat = .hr
+            archive.session.start(at: now)
+            restDidFinish = false
         }
+        didChangeSession(askNotificationPermission: session.mode == .rest && session.status == .running)
     }
-    func settingTimer() {
-        //残り時間をPickerから取得した時間・分・秒の値をすべて秒換算する
-        duration = Double(hourSelection * 3600 + minSelection * 60 + secSelection)
-        //Pickerで時間を設定した時点を最大時間とする
-        studyTime[2] = duration
-        
-        if duration < 60 {
-            displayedTimeFormat = .sec
-        } else if duration < 3600 {
-            displayedTimeFormat = .min
+
+    func switchMode() {
+        guard storageAvailable, session.isActive else { return }
+        now = Date()
+        if session.mode == .study {
+            archive.session.beginRest(duration: settings.restDuration, at: now)
         } else {
-            displayedTimeFormat = .hr
+            archive.session.beginStudy(at: now)
+        }
+        restDidFinish = false
+        didChangeSession(askNotificationPermission: session.mode == .rest)
+    }
+
+    func finish() {
+        guard storageAvailable else { return }
+        now = Date()
+        guard archive.finishSession(at: now) else { return }
+        restDidFinish = false
+        didChangeSession()
+    }
+
+    func resetHistory() {
+        guard storageAvailable, !session.isActive else { return }
+        archive.resetHistory()
+        persist()
+    }
+
+    func binding<Value>(for keyPath: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+        Binding(get: { self.settings[keyPath: keyPath] }, set: { value in
+            guard self.storageAvailable else { return }
+            let wasEnabled = self.settings.notificationsOn
+            self.archive.settings[keyPath: keyPath] = value
+            self.persist()
+            self.updateScreenAwake()
+            self.updateNotification(askPermission: !wasEnabled && self.settings.notificationsOn)
+        })
+    }
+
+    func setRestDuration(_ duration: TimeInterval) {
+        guard storageAvailable, duration.isFinite, (1...86_399).contains(duration) else { return }
+        archive.settings.restDuration = duration
+        persist()
+    }
+
+    func previewSound(_ sound: AlarmSound) {
+        binding(for: \.soundID).wrappedValue = sound.id
+        AudioServicesPlaySystemSound(sound.id)
+    }
+
+    func handleScenePhase(_ phase: ScenePhase) {
+        now = Date()
+        switch phase {
+        case .active:
+            archive.session.enterForeground(at: now)
+            if archive.session.completeRestIfNeeded(at: now) { restDidFinish = true }
+            isForeground = true
+            updateNotification()
+        case .background:
+            isForeground = false
+            archive.session.enterBackground(at: now, countsStudy: settings.countsStudyInBackground)
+        case .inactive:
+            isForeground = false
+        @unknown default:
+            isForeground = false
+        }
+        updateScreenAwake()
+        persist()
+    }
+
+    func retrySaving() { persist() }
+    func refreshNotificationStatus() { updateNotification() }
+    func requestNotificationPermission() { updateNotification(askPermission: true) }
+
+    private func didChangeSession(askNotificationPermission: Bool = false) {
+        persist()
+        updateScreenAwake()
+        updateNotification(askPermission: askNotificationPermission)
+    }
+
+    private func persist() {
+        guard storageAvailable, let store else { return }
+        do {
+            try store.save(archive)
+            storageError = nil
+        } catch {
+            storageError = "データを保存できませんでした。端末の空き容量を確認し、アプリを閉じずに再試行してください。"
         }
     }
-    func displayTimer() -> String {
-        let hr = Int(duration) / 3600
-        let min = Int(duration) % 3600 / 60
-        let sec = Int(duration) % 3600 % 60
-        
-        switch displayedTimeFormat {
-        case .hr:
-            return String(format: "%02d:%02d%:02d", hr, min, sec)
-        case .min:
-            return String(format: "%02d:%02d", min, sec)
-        case .sec:
-            return String(format: "%02d", sec)
+
+    private func updateScreenAwake() {
+        UIApplication.shared.isIdleTimerDisabled = isForeground && settings.keepsScreenAwake
+            && session.status == .running
+    }
+
+    /// Replace a single deadline on state changes, never on display refreshes.
+    private func updateNotification(askPermission: Bool = false) {
+        notificationTask?.cancel()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+        let identifier = "studybreak.rest.\(UUID().uuidString)"
+        notificationIdentifier = identifier
+        let deadline = settings.notificationsOn ? session.restDeadline : nil
+        let soundOn = settings.alarmOn
+        let shouldAsk = askPermission && settings.notificationsOn
+        notificationError = nil
+        notificationTask = Task { [weak self, center] in
+            var status = await center.notificationSettings().authorizationStatus
+            if status == .notDetermined, shouldAsk {
+                do {
+                    _ = try await center.requestAuthorization(options: [.alert, .sound])
+                    status = await center.notificationSettings().authorizationStatus
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self?.notificationError = "通知の許可を確認できませんでした。設定から再確認してください。"
+                }
+            }
+            guard !Task.isCancelled, let self, self.notificationIdentifier == identifier else { return }
+            self.notificationStatus = status
+            guard let deadline, status == .authorized || status == .provisional || status == .ephemeral else { return }
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "休憩が終わりました"
+            content.body = "少しずつ、また始めましょう。アプリを開いて学習を再開できます。"
+            if soundOn { content.sound = .default }
+            let request = UNNotificationRequest(identifier: identifier, content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, remaining), repeats: false))
+            do {
+                try await center.add(request)
+                if Task.isCancelled || self.notificationIdentifier != identifier {
+                    center.removePendingNotificationRequests(withIdentifiers: [identifier])
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.notificationError = "休憩終了の通知を設定できませんでした。アプリ内のタイマーは利用できます。"
+            }
         }
     }
-    func restTime() -> String {
-        let hr = Int(studyTime[2]) / 3600
-        let min = Int(studyTime[2]) % 3600 / 60
-        let sec = Int(studyTime[2]) % 3600 % 60
-        
-        switch displayedTimeFormat {
-        case .hr:
-            return String(format: "%02d時間%02d分%02d秒", hr, min, sec)
-        case .min:
-            return String(format: "%02d分%02d秒", min, sec)
-        case .sec:
-            return String(format: "%02d秒", sec)
-        
-        }
-    }
-    func displayStopWatch() -> String {
-        let hr = Int(nowStudyTime) / 3600
-        let min = Int(nowStudyTime) % 3600 / 60
-        let sec = Int(nowStudyTime) % 3600 % 60
-        
-        return String(format: "%02d:%02d:%02d", hr, min, sec)
-    }
-    func displaySumResultTime() -> String {
-        let hr = Int(studyTime[0]) / 3600
-        let min = Int(studyTime[0]) % 3600 / 60
-        let sec = Int(studyTime[0]) % 3600 % 60
-        
-        return String(format: "%02d:%02d:%02d", hr, min, sec)
-    }
-    func displayTotalResultTime() -> String {
-        let hr = Int(studyTime[1]) / 3600
-        let min = Int(studyTime[1]) % 3600 / 60
-        let sec = Int(studyTime[1]) % 3600 % 60
-        
-        return String(format: "%02d:%02d:%02d", hr, min, sec)
-    }
-    //スタートボタンをタップしたときに発動するメソッド
-    func start() {
-        if timerStatus == .stopped {
-            studyTime[0] = 0
-            nowStudyTime = 0
-        }
-        //タイマーステータスを.runnningにする
-        timerStatus = .running
-    }
-    
-    //一時停止ボタンを押したときのメソッド
-    func pause() {
-        //タイマーステータスを.pauseにする
-        timerStatus = .pause
-    }
-    
-    //開始・休憩ボタンをタップしたときに発動するメソッド
-    func reset() {
-        //開始ボタンを押したとき
-        if studyBreakStatus == .tm {
-            duration = 0
-            resetButton = true
-        }//休憩ボタンを押したとき
-        else {
-            studyTime[0] = studyTime[0] + nowStudyTime
-            nowStudyTime = 0
-            duration = studyTime[2]
-        }
-    }
-    
-    func endTimer() {
-        studyTime[0] += nowStudyTime
-        studyBreakStatus = .sw
-        timerStatus = .stopped
-        studyTime[1] += studyTime[0]
-        nowStudyTime = 0
-        UserDefaults.standard.set(self.studyTime, forKey: "studyTime")
-    }
-    
-    //stopWatch or Timer の切り替え
-    func changeMode() {
-        if studyBreakStatus == .tm {
-            studyBreakStatus = .sw
-        }
-        else {
-            studyBreakStatus = .tm
-        }
-    }
-    
-//    //日付を獲得する
-//    func dateSetting() {
-//        dateFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "d", options: 0, locale: Locale(identifier: "ja_JA"))
-//        if DateString[0] != dateFormatter.string(from: dt) {
-//            DateString[0] = dateFormatter.string(from: dt)
-//        }
-//
-//        dateFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "w", options: 0, locale: Locale(identifier: "ja_JA"))
-//        if DateString[1] != dateFormatter.string(from: dt) {
-//            DateString[1] = dateFormatter.string(from: dt)
-//        }
-//
-//        dateFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "M", options: 0, locale: Locale(identifier: "ja_JA"))
-//        if DateString[2] != dateFormatter.string(from: dt) {
-//            DateString[2] = dateFormatter.string(from: dt)
-//        }
-//
-//        dateFormatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "y", options: 0, locale: Locale(identifier: "ja_JA"))
-//        if DateString[3] != dateFormatter.string(from: dt) {
-//            DateString[3] = dateFormatter.string(from: dt)
-//        }
-//    }
 }
 
+private final class ForegroundNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        await MainActor.run {
+            UIApplication.shared.applicationState == .active ? [] : [.banner, .sound]
+        }
+    }
+}
