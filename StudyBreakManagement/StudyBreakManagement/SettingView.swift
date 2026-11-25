@@ -24,7 +24,7 @@ struct SettingView: View {
                     LabeledContent("休憩時間", value: StudyTimeText.duration(manager.settings.restDuration))
                 }
                 .accessibilityIdentifier("restDurationSettings")
-            } footer: { Text("変更した時間は、次の休憩から使われます。") }
+            }
             Section {
                 Toggle("休憩終了の通知", isOn: manager.binding(for: \.notificationsOn))
                     .accessibilityIdentifier("notificationsToggle")
@@ -37,26 +37,20 @@ struct SettingView: View {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
                 }
-            } header: { Text("通知") } footer: {
-                Text("画面を閉じていても休憩終了を通知します。通知の表示・音・振動は、iOSの設定や集中モードの影響を受けます。")
-            }
+            } header: { Text("通知") }
             Section {
                 Toggle("アプリ内の通知音", isOn: manager.binding(for: \.alarmOn))
                 NavigationLink {
                     SoundListView()
                 } label: { LabeledContent("アプリ内の音", value: manager.settings.soundName) }
                 Toggle("アプリ内の振動", isOn: manager.binding(for: \.vibrationOn))
-            } header: { Text("音と振動") } footer: {
-                Text("選択した音と振動はアプリを開いているときに使います。画面を閉じているときの通知音はiOS標準の音です。通知音をオフにすると、画面を閉じているときも無音で通知します。")
-            }
+            } header: { Text("音と振動") }
             Section {
-                Toggle("画面を閉じている間も学習を計測", isOn: manager.binding(for: \.countsStudyInBackground))
+                Toggle("バックグラウンドで作業を計測", isOn: manager.binding(for: \.countsStudyInBackground))
                     .accessibilityIdentifier("backgroundStudyToggle")
-                Toggle("計測中は画面をスリープさせない", isOn: manager.binding(for: \.keepsScreenAwake))
+                Toggle("画面のスリープを防ぐ", isOn: manager.binding(for: \.keepsScreenAwake))
                 Toggle("休憩の進捗を表示", isOn: manager.binding(for: \.progressBarOn))
-            } header: { Text("計測と表示") } footer: {
-                Text("画面を閉じている間の学習計測をオフにしても、休憩タイマーは進みます。一時停止中の時間は計測しません。")
-            }
+            } header: { Text("計測と表示") }
             Section("このアプリについて") {
                 NavigationLink("プライバシー", destination: PrivacyView())
                 LabeledContent("バージョン", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.0")

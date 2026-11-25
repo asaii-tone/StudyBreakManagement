@@ -19,8 +19,6 @@ struct SoundListView: View {
                     }
                     .accessibilityAddTraits(manager.settings.soundID == sound.id ? .isSelected : [])
                 }
-            } footer: {
-                Text("タップすると音を試聴して選択します。この音はアプリを開いているときに使われます。")
             }
         }
         .navigationTitle("アプリ内の音")

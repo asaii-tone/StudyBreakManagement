@@ -123,6 +123,58 @@ final class StudyBreakCoreTests: XCTestCase {
         XCTAssertEqual(archive.records.first?.breakCount, 2)
     }
 
+    func testTimelineSurvivesRelaunchAndSeparatesWorkRestAndPauses() throws {
+        try withStore { store, _ in
+            var archive = StudyArchive()
+            let timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+            archive.session.start(at: origin, timeZone: timeZone)
+            archive.session.beginRest(duration: 60, at: date(20))
+            archive.session.pause(at: date(30))
+            archive.session.start(at: date(50))
+            archive.session.beginStudy(at: date(65))
+            archive.session.enterBackground(at: date(85), countsStudy: false)
+            try store.save(archive)
+            archive = try store.load()
+            archive.session.enterForeground(at: date(115))
+            archive.session.pause(at: date(130))
+            archive.session.start(at: date(140))
+            XCTAssertTrue(archive.finishSession(at: date(150)))
+            try store.save(archive)
+
+            let record = try XCTUnwrap(try store.load().records.first)
+            let timeline = try XCTUnwrap(record.timeline)
+            XCTAssertEqual(record.studySeconds, 65)
+            XCTAssertEqual(timeline.timeZoneIdentifier, "Asia/Tokyo")
+            XCTAssertEqual(timeline.plannedBreakSeconds, [60])
+            XCTAssertEqual(timeline.intervals.map(\.kind), [
+                .study, .rest, .paused, .rest, .study, .backgroundExcluded, .study, .paused, .study
+            ])
+            XCTAssertEqual(timeline.intervals.map(\.startedAt), [0, 20, 30, 50, 65, 85, 115, 130, 140].map(date))
+            XCTAssertEqual(timeline.intervals.map(\.endedAt), [20, 30, 50, 65, 85, 115, 130, 140, 150].map(date))
+            XCTAssertEqual(timeline.intervals.map(\.breakNumber), [nil, 1, 1, 1, nil, nil, nil, nil, nil])
+        }
+    }
+
+    func testTimelineCapsRestAtDeadlineEvenIfItIsHandledLate() throws {
+        for reconcilesBeforeFinish in [false, true] {
+            var archive = StudyArchive()
+            archive.session.start(at: origin)
+            archive.session.beginRest(duration: 30, at: date(20))
+            if reconcilesBeforeFinish {
+                XCTAssertTrue(archive.session.completeRestIfNeeded(at: date(80)))
+            }
+            XCTAssertTrue(archive.finishSession(at: date(100)))
+            let record = try XCTUnwrap(archive.records.first)
+            let timeline = try XCTUnwrap(record.timeline)
+            XCTAssertEqual(record.studySeconds, 20)
+            XCTAssertEqual(timeline.intervals, [
+                StudyInterval(kind: .study, startedAt: origin, endedAt: date(20), breakNumber: nil),
+                StudyInterval(kind: .rest, startedAt: date(20), endedAt: date(50), breakNumber: 1),
+                StudyInterval(kind: .paused, startedAt: date(50), endedAt: date(100), breakNumber: nil)
+            ])
+        }
+    }
+
     func testResetIsBlockedDuringSessionAndPreservesSettings() {
         var archive = StudyArchive()
         archive.settings.restDuration = 300
@@ -226,6 +278,35 @@ final class StudyBreakCoreTests: XCTestCase {
             let restored = try store.load()
             XCTAssertEqual(restored, archive)
             XCTAssertEqual(restored.session.restSeconds(at: date(150)), 250)
+        }
+    }
+
+    func testArchiveWithoutTimelineKeepsOldRecordsAndActiveSession() throws {
+        try withStore { store, _ in
+            var archive = StudyArchive()
+            archive.session.start(at: origin)
+            archive.previousStudySeconds = 15
+            archive.totalStudySeconds = 15
+            archive.records = [StudyRecord(id: UUID(), startedAt: date(-20), endedAt: date(-5),
+                                           studySeconds: 15, breakCount: 0)]
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(archive)) as? [String: Any])
+            var oldSession = try XCTUnwrap(json["session"] as? [String: Any])
+            oldSession.removeValue(forKey: "timeline")
+            oldSession.removeValue(forKey: "intervalStartedAt")
+            json["session"] = oldSession
+            try JSONSerialization.data(withJSONObject: json).write(to: store.fileURL)
+
+            var restored = try store.load()
+            XCTAssertEqual(restored.records, archive.records)
+            restored.session.pause(at: date(20))
+            restored.session.start(at: date(30))
+            XCTAssertTrue(restored.finishSession(at: date(40)))
+            XCTAssertEqual(restored.totalStudySeconds, 45)
+            XCTAssertEqual(restored.records.first?.studySeconds, 30)
+            XCTAssertNil(restored.records.first?.timeline)
+            restored.session.start(at: date(50))
+            XCTAssertTrue(restored.finishSession(at: date(60)))
+            XCTAssertNotNil(restored.records.first?.timeline)
         }
     }
 

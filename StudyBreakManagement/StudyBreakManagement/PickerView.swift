@@ -32,10 +32,10 @@ struct PickerView: View {
             Section {
                 LabeledContent("設定する休憩時間", value: StudyTimeText.duration(Double(duration)))
                 if duration == 0 {
-                    Text("1秒以上の時間を選んでください。")
+                    Text("最短1秒")
                         .foregroundStyle(.red)
                 }
-            } footer: { Text("計測中の休憩には影響せず、次の休憩から反映されます。") }
+            }
         }
         .navigationTitle("休憩時間")
         .toolbar {

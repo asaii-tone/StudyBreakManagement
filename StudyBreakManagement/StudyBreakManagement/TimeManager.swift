@@ -30,7 +30,7 @@ final class TimeManager: ObservableObject {
         var loadedArchive = StudyArchive()
         var loadFailed = false
         do {
-            let candidate = try StudyStore.applicationStore()
+            let candidate = try Self.makeStore()
             loadedArchive = try candidate.load()
             loadedStore = candidate
         } catch {
@@ -152,6 +152,28 @@ final class TimeManager: ObservableObject {
     func refreshNotificationStatus() { updateNotification() }
     func requestNotificationPermission() { updateNotification(askPermission: true) }
 
+    private static func makeStore() throws -> StudyStore {
+        #if DEBUG
+        // UI tests use a separate, disposable archive, never the user's saved records.
+        let environment = ProcessInfo.processInfo.environment
+        if let identifier = environment["STUDYBREAK_UI_TEST_ID"], UUID(uuidString: identifier) != nil {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("StudyBreakUITests", isDirectory: true)
+                .appendingPathComponent(identifier, isDirectory: true)
+            guard let defaults = UserDefaults(suiteName: "StudyBreakUITests.\(identifier)") else {
+                throw StudyStore.StoreError.invalidData
+            }
+            let store = StudyStore(fileURL: directory.appendingPathComponent("state-v2.json"), legacyDefaults: defaults)
+            if let seed = environment["STUDYBREAK_UI_TEST_ARCHIVE"],
+               !FileManager.default.fileExists(atPath: store.fileURL.path) {
+                try store.save(JSONDecoder().decode(StudyArchive.self, from: Data(seed.utf8)))
+            }
+            return store
+        }
+        #endif
+        return try StudyStore.applicationStore()
+    }
+
     private func didChangeSession(askNotificationPermission: Bool = false) {
         persist()
         updateScreenAwake()
@@ -201,8 +223,7 @@ final class TimeManager: ObservableObject {
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else { return }
             let content = UNMutableNotificationContent()
-            content.title = "休憩が終わりました"
-            content.body = "少しずつ、また始めましょう。アプリを開いて学習を再開できます。"
+            content.title = "休憩終了"
             if soundOn { content.sound = .default }
             let request = UNNotificationRequest(identifier: identifier, content: content,
                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, remaining), repeats: false))

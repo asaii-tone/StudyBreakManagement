@@ -10,13 +10,11 @@ struct MainView: View {
                     ActivityView(date: context.date)
                 }
             }
-                .tabItem { Label("学習", systemImage: "timer") }.tag(0)
+                .tabItem { Label("作業", systemImage: "timer") }.tag(0)
             NavigationStack { ResultView() }
                 .tabItem { Label("記録", systemImage: "chart.bar.fill") }.tag(1)
-            NavigationStack { GuydeView() }
-                .tabItem { Label("ガイド", systemImage: "book.closed") }.tag(2)
             NavigationStack { SettingView() }
-                .tabItem { Label("設定", systemImage: "gearshape") }.tag(3)
+                .tabItem { Label("設定", systemImage: "gearshape") }.tag(2)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = manager.storageError {
@@ -60,32 +58,24 @@ private struct ActivityView: View {
             : Color(red: 0.086, green: 0.424, blue: 0.365)
     }
     private var stateTitle: String {
-        if manager.restDidFinish { return "休憩が終わりました" }
+        if manager.restDidFinish { return "休憩終了" }
         switch manager.session.status {
-        case .idle: return "準備できました"
+        case .idle: return "待機中"
         case .paused: return "一時停止中"
-        case .running: return isRest ? "休憩中" : "学習中"
+        case .running: return isRest ? "休憩中" : "作業中"
         }
     }
     private var primaryTitle: String {
         if manager.session.status == .running { return "一時停止" }
-        if manager.session.status == .idle { return "学習を始める" }
-        return isRest ? "休憩を再開" : "学習を再開"
+        if manager.session.status == .idle { return "開始" }
+        return "再開"
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("少しずつ、続けよう。")
-                        .font(.title2.bold())
-                    Text(manager.restDidFinish ? "準備ができたら、また始めましょう。" : "学習も休憩も、自分のペースで。")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
                 VStack(spacing: 18) {
-                    Label(stateTitle, systemImage: isRest ? "cup.and.saucer.fill" : "leaf.fill")
+                    Label(stateTitle, systemImage: isRest ? "cup.and.saucer.fill" : "timer")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(color)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(color.opacity(0.1), in: Capsule())
@@ -98,7 +88,7 @@ private struct ActivityView: View {
                                 .rotationEffect(.degrees(-90))
                         }
                         VStack(spacing: 10) {
-                            Text(isRest ? "休憩の残り時間" : "今回の学習時間")
+                            Text(isRest ? "残り時間" : "作業時間")
                                 .font(.subheadline).foregroundStyle(.secondary)
                             Text(StudyTimeText.clock(isRest ? restSeconds : studySeconds,
                                                      roundingUp: isRest))
@@ -106,14 +96,12 @@ private struct ActivityView: View {
                                 .monospacedDigit().minimumScaleFactor(0.2).lineLimit(1)
                                 .contentTransition(.numericText())
                                 .accessibilityIdentifier("timerValue")
-                                .accessibilityLabel(isRest ? "休憩の残り時間" : "今回の学習時間")
+                                .accessibilityLabel(isRest ? "休憩の残り時間" : "今回の作業時間")
                                 .accessibilityValue(StudyTimeText.duration(isRest ? ceil(restSeconds) : studySeconds))
                         }
                         .padding(22)
                     }
                     .frame(maxWidth: 260).aspectRatio(1, contentMode: .fit)
-                    Text(isRest ? "休憩が終わったら、学習を再開しましょう。" : "ひと息つきたいときは、休憩ボタンを。")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .padding(20).frame(maxWidth: .infinity)
                 .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 28))
@@ -121,16 +109,18 @@ private struct ActivityView: View {
                 if dynamicTypeSize.isAccessibilitySize { controls }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-                    MetricCard(title: isRest ? "今回の学習" : "休憩の設定", value: isRest
+                    MetricCard(title: isRest ? "今回の作業" : "休憩時間", value: isRest
                                ? StudyTimeText.duration(studySeconds)
-                               : StudyTimeText.duration(manager.settings.restDuration), symbol: isRest ? "pencil" : "cup.and.saucer")
-                    MetricCard(title: "これまでの学習", value: StudyTimeText.duration(manager.archive.totalStudySeconds), symbol: "chart.bar")
+                               : StudyTimeText.duration(manager.settings.restDuration), symbol: isRest ? "timer" : "cup.and.saucer")
+                    MetricCard(title: "累計", value: StudyTimeText.duration(manager.archive.totalStudySeconds), symbol: "chart.bar")
                 }
                 if let error = manager.notificationError {
                     Label(error, systemImage: "bell.slash").font(.footnote).foregroundStyle(.secondary)
                 } else if isRest && manager.settings.notificationsOn && manager.notificationStatus == .denied {
-                    Text("休憩終了を画面の外でも受け取るには、設定から通知を許可してください。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                        Label("通知オフ", systemImage: "bell.slash")
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: 640).padding(20).frame(maxWidth: .infinity)
@@ -142,7 +132,7 @@ private struct ActivityView: View {
                     .background(.bar)
             }
         }
-        .navigationTitle("学習と休憩")
+        .navigationTitle("作業")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -159,14 +149,16 @@ private struct ActivityView: View {
                     ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                 layout {
                     Button(action: manager.switchMode) {
-                        Label(isRest ? "学習に戻る" : "休憩する", systemImage: isRest ? "pencil" : "cup.and.saucer")
+                        Label(isRest ? "作業に戻る" : "休憩", systemImage: isRest ? "timer" : "cup.and.saucer")
                             .frame(maxWidth: .infinity).padding(.vertical, 4)
                     }
                     .tint(color).accessibilityIdentifier("switchMode")
                     Button(action: manager.finish) {
                         Text("終了して記録").frame(maxWidth: .infinity).padding(.vertical, 4)
                     }
-                    .tint(.secondary).accessibilityIdentifier("finishSession")
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.68, green: 0.13, blue: 0.20))
+                    .foregroundStyle(.white).accessibilityIdentifier("finishSession")
                 }
                 .font(.subheadline.weight(.semibold)).buttonStyle(.bordered).controlSize(.large)
             }

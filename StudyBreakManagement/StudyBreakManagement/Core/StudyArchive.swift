@@ -34,6 +34,7 @@ struct StudyRecord: Codable, Equatable, Identifiable, Sendable {
     let endedAt: Date
     let studySeconds: TimeInterval
     let breakCount: Int
+    var timeline: StudyTimeline? = nil
 }
 
 struct StudyArchive: Codable, Equatable, Sendable {
@@ -48,11 +49,12 @@ struct StudyArchive: Codable, Equatable, Sendable {
     mutating func finishSession(at date: Date) -> Bool {
         guard session.isActive else { return false }
         let seconds = session.studySeconds(at: date)
+        let timeline = session.completedTimeline(at: date)
         previousStudySeconds = seconds
         totalStudySeconds += seconds
         records.insert(StudyRecord(id: session.id, startedAt: session.startedAt ?? date,
                                    endedAt: date, studySeconds: seconds,
-                                   breakCount: session.breakCount), at: 0)
+                                   breakCount: session.breakCount, timeline: timeline), at: 0)
         session = StudySession()
         return true
     }

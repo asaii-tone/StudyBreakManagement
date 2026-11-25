@@ -3,6 +3,59 @@ import UIKit
 
 final class StudyBreakManagementUITests: XCTestCase {
     @MainActor
+    func testMonthlyChartDrillsDownToDayAndRecord() throws {
+        continueAfterFailure = false
+        let app = try launchReportFixture()
+        selectTab("記録", in: app)
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        XCTAssertTrue(app.staticTexts["reportYear"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["reportYear"].label, "\(year)年")
+        capture("11-月別グラフ", app: app)
+
+        let monthlyPlot = app.otherElements["monthChartPlot"].firstMatch
+        XCTAssertTrue(monthlyPlot.waitForExistence(timeout: 5))
+        monthlyPlot.coordinate(withNormalizedOffset: CGVector(dx: 2.5 / 12, dy: 0.5)).tap()
+        XCTAssertTrue(app.navigationBars["\(year)年3月"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["monthStudyTotal"].label, "5時間40分")
+        capture("12-月の詳細", app: app)
+
+        let dailyPlot = app.otherElements["dayChartPlot"].firstMatch
+        XCTAssertTrue(dailyPlot.waitForExistence(timeout: 5))
+        dailyPlot.coordinate(withNormalizedOffset: CGVector(dx: 2.5 / 31, dy: 0.5)).tap()
+        let firstRecord = app.buttons["periodRecord-00000000-0000-0000-0000-000000000001"]
+        tap(firstRecord, in: app)
+        XCTAssertTrue(app.navigationBars["記録の詳細"].waitForExistence(timeout: 5))
+        let duration = app.descendants(matching: .any)["recordStudyDuration"].firstMatch
+        XCTAssertTrue(duration.waitForExistence(timeout: 3))
+        XCTAssertTrue(duration.label.contains("00:30:00") || app.staticTexts["00:30:00"].exists)
+        capture("13-個別記録", app: app)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.buttons["showWholeMonth"], in: app)
+        tap(app.buttons["closeMonthlyReport"], in: app)
+        tap(app.buttons["previousReportYear"], in: app)
+        XCTAssertEqual(app.staticTexts["reportYear"].label, "\(year - 1)年")
+        tap(app.buttons["nextReportYear"], in: app)
+        XCTAssertEqual(app.staticTexts["reportYear"].label, "\(year)年")
+        XCTAssertFalse(app.tabBars.buttons["ガイド"].exists)
+    }
+
+    @MainActor
+    func testLegacyOnlyArchiveShowsEmptyMonthlyDetail() throws {
+        continueAfterFailure = false
+        let app = try launchReportFixture(legacyOnly: true)
+        selectTab("記録", in: app)
+        let plot = app.otherElements["monthChartPlot"].firstMatch
+        XCTAssertTrue(plot.waitForExistence(timeout: 5))
+        plot.coordinate(withNormalizedOffset: CGVector(dx: 0.5 / 12, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["monthStudyTotal"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["monthStudyTotal"].label, "0秒")
+        let empty = app.staticTexts["この月の記録はありません"]
+        for _ in 0..<3 where !empty.isHittable { app.swipeUp() }
+        XCTAssertTrue(empty.exists)
+        capture("14-記録のない月", app: app)
+    }
+
+    @MainActor
     func testRestNotificationAndBackgroundRecovery() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -28,16 +81,16 @@ final class StudyBreakManagementUITests: XCTestCase {
         app.buttons["restSeconds"].tap()
         app.buttons["8秒"].tap()
         app.buttons["saveRestDuration"].tap()
-        selectTab("学習", in: app)
+        selectTab("作業", in: app)
         tap(app.buttons["toggleTimer"], in: app)
         tap(app.buttons["switchMode"], in: app)
         XCTAssertTrue(app.staticTexts["休憩中"].waitForExistence(timeout: 3))
         XCUIDevice.shared.press(.home)
-        let notification = springboard.staticTexts["休憩が終わりました"]
+        let notification = springboard.staticTexts["休憩終了"]
         XCTAssertTrue(notification.waitForExistence(timeout: 15))
         app.activate()
-        XCTAssertTrue(app.staticTexts["休憩が終わりました"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["toggleTimer"].label.contains("学習を再開"))
+        XCTAssertTrue(app.staticTexts["休憩終了"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["toggleTimer"].label.contains("再開"))
         capture("06-バックグラウンドの休憩終了", app: app)
         tap(app.buttons["finishSession"], in: app)
     }
@@ -52,7 +105,7 @@ final class StudyBreakManagementUITests: XCTestCase {
         capture("07-画面サイズ対応", app: app)
         if app.buttons["finishSession"].exists { tap(app.buttons["finishSession"], in: app) }
         tap(app.buttons["toggleTimer"], in: app)
-        XCTAssertTrue(app.staticTexts["学習中"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["作業中"].waitForExistence(timeout: 5))
         tap(app.buttons["toggleTimer"], in: app)
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -77,10 +130,10 @@ final class StudyBreakManagementUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["toggleTimer"].waitForExistence(timeout: 10))
         if app.buttons["finishSession"].exists { tap(app.buttons["finishSession"], in: app) }
-        capture("01-学習を始める", app: app)
+        capture("01-作業を始める", app: app)
 
         tap(app.buttons["toggleTimer"], in: app)
-        XCTAssertTrue(app.staticTexts["学習中"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["作業中"].waitForExistence(timeout: 3))
         let elapsed = app.staticTexts["timerValue"]
         let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "0秒"), object: elapsed)
         XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 5), .completed)
@@ -89,8 +142,10 @@ final class StudyBreakManagementUITests: XCTestCase {
         let pausedValue = elapsed.value as? String
 
         selectTab("記録", in: app)
-        XCTAssertTrue(app.staticTexts["計測中の学習"].exists)
-        selectTab("学習", in: app)
+        let liveTime = app.staticTexts["計測中"]
+        for _ in 0..<3 where !liveTime.exists { app.swipeUp() }
+        XCTAssertTrue(liveTime.exists)
+        selectTab("作業", in: app)
         XCTAssertEqual(elapsed.value as? String, pausedValue)
         app.terminate()
         app.launch()
@@ -109,21 +164,63 @@ final class StudyBreakManagementUITests: XCTestCase {
         capture("02-設定", app: app)
         XCTAssertTrue(app.buttons["restDurationSettings"].label.contains("5分0秒"))
 
-        selectTab("学習", in: app)
+        selectTab("作業", in: app)
         tap(app.buttons["switchMode"], in: app)
         XCTAssertTrue(app.staticTexts["休憩中"].waitForExistence(timeout: 3))
         capture("03-休憩", app: app)
         tap(app.buttons["toggleTimer"], in: app)
         XCTAssertTrue(app.staticTexts["一時停止中"].exists)
         tap(app.buttons["finishSession"], in: app)
-        XCTAssertTrue(app.staticTexts["準備できました"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["待機中"].waitForExistence(timeout: 3))
         selectTab("記録", in: app)
-        XCTAssertTrue(app.staticTexts["休憩 1回"].exists)
-        capture("04-学習の記録", app: app)
-        selectTab("ガイド", in: app)
-        app.buttons["はじめの3ステップ"].tap()
-        XCTAssertTrue(app.staticTexts["1. 学習を始める"].exists)
-        capture("05-ガイド", app: app)
+        let recordedBreak = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "recentRecord-", "休憩 1回")).firstMatch
+        for _ in 0..<3 where !recordedBreak.exists { app.swipeUp() }
+        XCTAssertTrue(recordedBreak.exists)
+        capture("04-作業の記録", app: app)
+        selectTab("設定", in: app)
+        tap(app.buttons["プライバシー"], in: app)
+        XCTAssertTrue(app.navigationBars["プライバシー"].waitForExistence(timeout: 3))
+        capture("05-プライバシー", app: app)
+    }
+
+    @MainActor
+    private func launchReportFixture(legacyOnly: Bool = false) throws -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launchEnvironment["STUDYBREAK_UI_TEST_ID"] = UUID().uuidString
+        let calendar = Calendar(identifier: .gregorian)
+        let year = calendar.component(.year, from: Date())
+        var records: [[String: Any]] = []
+        func add(_ year: Int, _ month: Int, _ day: Int, seconds: Double, identifier: Int) {
+            let end = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+                .addingTimeInterval(Double(identifier))
+            records.append(["id": String(format: "00000000-0000-0000-0000-%012d", identifier),
+                            "startedAt": end.addingTimeInterval(-seconds - 600).timeIntervalSinceReferenceDate,
+                            "endedAt": end.timeIntervalSinceReferenceDate,
+                            "studySeconds": seconds, "breakCount": 1])
+        }
+        if !legacyOnly {
+            add(year, 3, 3, seconds: 1800, identifier: 1)
+            for index in 2...32 { add(year, 3, 17, seconds: 600, identifier: index) }
+            for month in 1...11 where month != 3 {
+                add(year, month, 12, seconds: Double(1800 + month * 600), identifier: 100 + month)
+            }
+            add(year - 1, 12, 20, seconds: 1200, identifier: 200)
+        }
+        let session: [String: Any] = ["id": UUID().uuidString, "mode": "study", "status": "idle",
+            "accumulatedStudySeconds": 0, "remainingRestSeconds": 0, "restDuration": 600,
+            "breakCount": 0, "studySuspendedInBackground": false]
+        let settings: [String: Any] = ["restDuration": 600, "alarmOn": true, "vibrationOn": true,
+            "progressBarOn": true, "countsStudyInBackground": true, "notificationsOn": false,
+            "keepsScreenAwake": false, "soundID": 1151]
+        let archive: [String: Any] = ["schemaVersion": 2, "session": session, "settings": settings,
+            "records": records, "previousStudySeconds": 1200,
+            "totalStudySeconds": 36_000 + records.reduce(0.0) { $0 + ($1["studySeconds"] as! Double) }]
+        app.launchEnvironment["STUDYBREAK_UI_TEST_ARCHIVE"] = String(data: try JSONSerialization.data(withJSONObject: archive), encoding: .utf8)
+        app.launch()
+        XCTAssertTrue(app.buttons["toggleTimer"].waitForExistence(timeout: 10))
+        return app
     }
 
     @MainActor

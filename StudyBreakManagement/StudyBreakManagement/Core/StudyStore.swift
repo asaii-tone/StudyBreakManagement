@@ -23,11 +23,14 @@ struct StudyStore {
         let durations = [archive.totalStudySeconds, archive.previousStudySeconds,
                          session.accumulatedStudySeconds, session.remainingRestSeconds,
                          session.restDuration] + archive.records.map(\.studySeconds)
-        let dates = [session.startedAt, session.segmentStartedAt].compactMap { $0 }
+        let dates = [session.startedAt, session.segmentStartedAt, session.intervalStartedAt].compactMap { $0 }
             + archive.records.flatMap { [$0.startedAt, $0.endedAt] }
+        let timelines = ([session.timeline] + archive.records.map(\.timeline)).compactMap { $0 }
         guard durations.allSatisfy({ $0.isFinite && $0 >= 0 }),
               (1...86_399).contains(archive.settings.restDuration),
               dates.allSatisfy({ $0.timeIntervalSince1970.isFinite }),
+              timelines.allSatisfy(\.isValid),
+              (session.timeline == nil) == (session.intervalStartedAt == nil),
               session.breakCount >= 0,
               !session.isActive || session.startedAt != nil,
               session.status != .running || session.segmentStartedAt != nil
