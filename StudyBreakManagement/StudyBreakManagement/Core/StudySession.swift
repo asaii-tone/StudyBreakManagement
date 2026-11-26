@@ -56,6 +56,7 @@ struct StudySession: Codable, Equatable, Sendable {
     private(set) var startedAt: Date?
     private(set) var segmentStartedAt: Date?
     private(set) var accumulatedStudySeconds: TimeInterval = 0
+    private(set) var studySecondsAtLastBreak: TimeInterval?
     private(set) var remainingRestSeconds: TimeInterval = 0
     private(set) var restDuration: TimeInterval = 600
     private(set) var breakCount = 0
@@ -68,6 +69,25 @@ struct StudySession: Codable, Equatable, Sendable {
 
     func studySeconds(at date: Date) -> TimeInterval {
         accumulatedStudySeconds + (mode == .study ? elapsed(at: date) : 0)
+    }
+
+    func workBlockSeconds(at date: Date) -> TimeInterval {
+        guard mode == .study else { return 0 }
+        return max(0, studySeconds(at: date) - (studySecondsAtLastBreak ?? 0))
+    }
+
+    mutating func restoreWorkBlockBaseline() {
+        guard isActive, breakCount > 0, studySecondsAtLastBreak == nil else { return }
+        guard mode == .study, let timeline,
+              let lastBreak = timeline.intervals.lastIndex(where: { $0.breakNumber == breakCount }) else {
+            // Prior archives without intervals can only identify the running segment.
+            studySecondsAtLastBreak = accumulatedStudySeconds
+            return
+        }
+        let secondsBeforeBreak = timeline.intervals[..<lastBreak].reduce(0.0) { total, interval in
+            total + (interval.kind == .study ? interval.endedAt.timeIntervalSince(interval.startedAt) : 0)
+        }
+        studySecondsAtLastBreak = min(accumulatedStudySeconds, secondsBeforeBreak)
     }
 
     func restSeconds(at date: Date) -> TimeInterval {
@@ -107,6 +127,7 @@ struct StudySession: Codable, Equatable, Sendable {
         guard isActive, mode == .study, duration.isFinite, duration > 0 else { return }
         recordInterval(endingAt: date)
         checkpoint(at: date)
+        studySecondsAtLastBreak = accumulatedStudySeconds
         mode = .rest
         status = .running
         restDuration = duration

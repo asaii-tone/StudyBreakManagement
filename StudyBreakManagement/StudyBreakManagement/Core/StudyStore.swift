@@ -17,7 +17,7 @@ struct StudyStore {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return .migrating(legacyDefaults)
         }
-        let archive = try JSONDecoder().decode(StudyArchive.self, from: Data(contentsOf: fileURL))
+        var archive = try JSONDecoder().decode(StudyArchive.self, from: Data(contentsOf: fileURL))
         guard archive.schemaVersion == 2 else { throw StoreError.unsupportedVersion }
         let session = archive.session
         let durations = [archive.totalStudySeconds, archive.previousStudySeconds,
@@ -27,7 +27,9 @@ struct StudyStore {
             + archive.records.flatMap { [$0.startedAt, $0.endedAt] }
         let timelines = ([session.timeline] + archive.records.map(\.timeline)).compactMap { $0 }
         guard durations.allSatisfy({ $0.isFinite && $0 >= 0 }),
-              (1...86_399).contains(archive.settings.restDuration),
+              AppSettings.durationRange.contains(archive.settings.restDuration),
+              AppSettings.durationRange.contains(archive.settings.workDuration),
+              session.studySecondsAtLastBreak.map({ (0...session.accumulatedStudySeconds).contains($0) }) ?? true,
               dates.allSatisfy({ $0.timeIntervalSince1970.isFinite }),
               timelines.allSatisfy(\.isValid),
               (session.timeline == nil) == (session.intervalStartedAt == nil),
@@ -35,6 +37,7 @@ struct StudyStore {
               !session.isActive || session.startedAt != nil,
               session.status != .running || session.segmentStartedAt != nil
                 || session.studySuspendedInBackground else { throw StoreError.invalidData }
+        archive.session.restoreWorkBlockBaseline()
         return archive
     }
 

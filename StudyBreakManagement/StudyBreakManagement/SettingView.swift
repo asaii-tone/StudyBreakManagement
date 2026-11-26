@@ -19,12 +19,27 @@ struct SettingView: View {
         Form {
             Section {
                 NavigationLink {
-                    PickerView()
+                    PickerView(mode: .study)
                 } label: {
-                    LabeledContent("休憩時間", value: StudyTimeText.duration(manager.settings.restDuration))
+                    LabeledContent {
+                        Text(StudyTimeText.duration(manager.settings.workDuration)).monospacedDigit()
+                    } label: {
+                        Label("作業時間の目安", systemImage: "pencil")
+                    }
+                }
+                .accessibilityIdentifier("workDurationSettings")
+                NavigationLink {
+                    PickerView(mode: .rest)
+                } label: {
+                    LabeledContent {
+                        Text(StudyTimeText.duration(manager.settings.restDuration)).monospacedDigit()
+                    } label: {
+                        Label("休憩時間", systemImage: "cup.and.saucer")
+                    }
                 }
                 .accessibilityIdentifier("restDurationSettings")
             }
+            .studyListRow()
             Section {
                 Toggle("休憩終了の通知", isOn: manager.binding(for: \.notificationsOn))
                     .accessibilityIdentifier("notificationsToggle")
@@ -38,6 +53,7 @@ struct SettingView: View {
                     }
                 }
             } header: { Text("通知") }
+            .studyListRow()
             Section {
                 Toggle("アプリ内の通知音", isOn: manager.binding(for: \.alarmOn))
                 NavigationLink {
@@ -45,17 +61,21 @@ struct SettingView: View {
                 } label: { LabeledContent("アプリ内の音", value: manager.settings.soundName) }
                 Toggle("アプリ内の振動", isOn: manager.binding(for: \.vibrationOn))
             } header: { Text("音と振動") }
+            .studyListRow()
             Section {
                 Toggle("バックグラウンドで作業を計測", isOn: manager.binding(for: \.countsStudyInBackground))
                     .accessibilityIdentifier("backgroundStudyToggle")
                 Toggle("画面のスリープを防ぐ", isOn: manager.binding(for: \.keepsScreenAwake))
                 Toggle("休憩の進捗を表示", isOn: manager.binding(for: \.progressBarOn))
             } header: { Text("計測と表示") }
+            .studyListRow()
             Section("このアプリについて") {
                 NavigationLink("プライバシー", destination: PrivacyView())
                 LabeledContent("バージョン", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.0")
             }
+            .studyListRow()
         }
+        .studyListBackground()
         .disabled(!manager.storageAvailable)
         .navigationTitle("設定")
         .task { manager.refreshNotificationStatus() }

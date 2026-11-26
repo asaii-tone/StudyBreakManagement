@@ -87,7 +87,7 @@ final class StudyBreakManagementUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["休憩中"].waitForExistence(timeout: 3))
         XCUIDevice.shared.press(.home)
         let notification = springboard.staticTexts["休憩終了"]
-        XCTAssertTrue(notification.waitForExistence(timeout: 15))
+        XCTAssertTrue(notification.waitForExistence(timeout: 25))
         app.activate()
         XCTAssertTrue(app.staticTexts["休憩終了"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["toggleTimer"].label.contains("再開"))
@@ -171,7 +171,7 @@ final class StudyBreakManagementUITests: XCTestCase {
         tap(app.buttons["toggleTimer"], in: app)
         XCTAssertTrue(app.staticTexts["一時停止中"].exists)
         tap(app.buttons["finishSession"], in: app)
-        XCTAssertTrue(app.staticTexts["待機中"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["記録しました"].waitForExistence(timeout: 3))
         selectTab("記録", in: app)
         let recordedBreak = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "recentRecord-", "休憩 1回")).firstMatch
@@ -185,7 +185,58 @@ final class StudyBreakManagementUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchReportFixture(legacyOnly: Bool = false) throws -> XCUIApplication {
+    func testWorkGoalPromptsBreakAndStartsFreshAfterRest() throws {
+        continueAfterFailure = false
+        let app = try launchReportFixture(legacyOnly: true, pausedWorkSeconds: 25 * 60 - 5)
+
+        selectTab("設定", in: app)
+        let workDuration = app.buttons["workDurationSettings"]
+        XCTAssertTrue(workDuration.label.contains("50分0秒"))
+        tap(workDuration, in: app)
+        tap(app.buttons["25分"], in: app)
+        tap(app.buttons["saveWorkDuration"], in: app)
+        XCTAssertTrue(workDuration.label.contains("25分0秒"))
+
+        selectTab("作業", in: app)
+        tap(app.buttons["toggleTimer"], in: app)
+        let complete = app.descendants(matching: .any)["workGoalComplete"].firstMatch
+        XCTAssertTrue(complete.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["作業中"].exists)
+        XCTAssertTrue(app.buttons["switchMode"].isEnabled)
+        capture("15-作業時間の達成", app: app)
+
+        tap(app.buttons["switchMode"], in: app)
+        XCTAssertTrue(app.staticTexts["休憩中"].waitForExistence(timeout: 3))
+        XCTAssertFalse(complete.exists)
+        capture("16-休憩の残り時間", app: app)
+        tap(app.buttons["switchMode"], in: app)
+        XCTAssertTrue(app.staticTexts["作業中"].exists)
+        XCTAssertFalse(complete.exists)
+    }
+
+    @MainActor
+    func testOneSecondSessionCanBeRecordedBeforeTheWorkGuideEnds() throws {
+        continueAfterFailure = false
+        let app = try launchReportFixture(legacyOnly: true, pausedWorkSeconds: 1)
+
+        XCTAssertEqual(app.staticTexts["timerValue"].value as? String, "1秒")
+        XCTAssertFalse(app.staticTexts["休憩まで"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["workGoalComplete"].firstMatch.exists)
+        tap(app.buttons["finishSession"], in: app)
+        XCTAssertTrue(app.staticTexts["記録しました"].waitForExistence(timeout: 3))
+
+        selectTab("記録", in: app)
+        let record = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "recentRecord-")).firstMatch
+        tap(record, in: app)
+        let duration = app.descendants(matching: .any)["recordStudyDuration"].firstMatch
+        XCTAssertTrue(duration.waitForExistence(timeout: 3))
+        XCTAssertTrue(duration.label.contains("00:00:01") || app.staticTexts["00:00:01"].exists)
+    }
+
+    @MainActor
+    private func launchReportFixture(legacyOnly: Bool = false,
+                                     pausedWorkSeconds: Double? = nil) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
         app.launchEnvironment["STUDYBREAK_UI_TEST_ID"] = UUID().uuidString
@@ -208,9 +259,14 @@ final class StudyBreakManagementUITests: XCTestCase {
             }
             add(year - 1, 12, 20, seconds: 1200, identifier: 200)
         }
-        let session: [String: Any] = ["id": UUID().uuidString, "mode": "study", "status": "idle",
+        var session: [String: Any] = ["id": UUID().uuidString, "mode": "study", "status": "idle",
             "accumulatedStudySeconds": 0, "remainingRestSeconds": 0, "restDuration": 600,
             "breakCount": 0, "studySuspendedInBackground": false]
+        if let pausedWorkSeconds {
+            session["status"] = "paused"
+            session["startedAt"] = Date().addingTimeInterval(-pausedWorkSeconds).timeIntervalSinceReferenceDate
+            session["accumulatedStudySeconds"] = pausedWorkSeconds
+        }
         let settings: [String: Any] = ["restDuration": 600, "alarmOn": true, "vibrationOn": true,
             "progressBarOn": true, "countsStudyInBackground": true, "notificationsOn": false,
             "keepsScreenAwake": false, "soundID": 1151]

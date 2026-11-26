@@ -30,7 +30,7 @@ struct ResultView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("年間合計").font(.caption).foregroundStyle(.secondary)
                         Text(StudyTimeText.duration(months.reduce(0) { $0 + $1.studySeconds }))
-                            .font(.title2.bold()).monospacedDigit()
+                            .font(.title2.weight(.medium)).monospacedDigit()
                     }
                     StudyHistoryChart(periods: months, unit: .month, calendar: reports.calendar,
                                       selectedDate: selectedMonth?.start) { selectedMonth = $0 }
@@ -46,6 +46,7 @@ struct ResultView: View {
                 }
                 .padding(.vertical, 8)
             } header: { Text("月別") }
+            .studyListRow()
             Section("作業時間") {
                 LabeledContent("累計", value: StudyTimeText.clock(manager.archive.totalStudySeconds))
                     .accessibilityIdentifier("totalStudyTime")
@@ -57,6 +58,7 @@ struct ResultView: View {
                     }
                 }
             }
+            .studyListRow()
             Section {
                 if manager.archive.records.isEmpty {
                     ContentUnavailableView("記録なし", systemImage: "chart.bar")
@@ -67,12 +69,15 @@ struct ResultView: View {
                     }
                 }
             } header: { Text("最近の記録 · \(min(30, manager.archive.records.count))件") }
+            .studyListRow()
             Section {
                 Button("記録をリセット", role: .destructive) { showsResetConfirmation = true }
                     .disabled(manager.session.isActive || !manager.storageAvailable)
                     .accessibilityIdentifier("resetHistory")
             }
+            .studyListRow()
         }
+        .studyListBackground()
         .navigationTitle("記録")
         .sheet(item: $selectedMonth) { month in
             NavigationStack { MonthlyStudyDetailView(month: month.start) }
@@ -103,6 +108,7 @@ private struct StudyHistoryChart: View {
     let selectedDate: Date?
     let onSelect: (StudyPeriodSummary) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var ticks: [Int] {
         if dynamicTypeSize.isAccessibilitySize { return [1, periods.count / 2, periods.count] }
@@ -115,9 +121,11 @@ private struct StudyHistoryChart: View {
         let maximum = max(1, periods.map { scale.value(for: $0.studySeconds) }.max() ?? 0)
         Chart {
             ForEach(periods) { period in
+                let color = Color.accentColor.opacity(selectedDate == nil || selectedDate == period.start ? 1 : 0.32)
                 BarMark(x: .value(unit.label, String(calendar.component(unit.component, from: period.start))),
                         y: .value("作業時間", scale.value(for: period.studySeconds)), width: .ratio(0.65))
-                    .foregroundStyle(Color.accentColor.opacity(selectedDate == nil || selectedDate == period.start ? 1 : 0.3))
+                    .foregroundStyle(LinearGradient(colors: [color.opacity(0.74), color],
+                                                    startPoint: .top, endPoint: .bottom))
                     .cornerRadius(3)
                     .accessibilityLabel(unit == .month
                         ? "\(calendar.component(.month, from: period.start))月"
@@ -142,7 +150,7 @@ private struct StudyHistoryChart: View {
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine()
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.8)).foregroundStyle(StudyAppearance.rule)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(number.formatted(.number.precision(.fractionLength(0...1))))
@@ -174,6 +182,7 @@ private struct StudyHistoryChart: View {
             }
         }
         .frame(height: dynamicTypeSize.isAccessibilitySize ? 260 : 210)
+        .animation(reduceMotion ? nil : TimerMotion.selection, value: selectedDate)
     }
 }
 
@@ -192,13 +201,14 @@ private struct MonthlyStudyDetailView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(StudyTimeText.duration(summary.studySeconds)).font(.largeTitle.bold()).monospacedDigit()
+                    Text(StudyTimeText.duration(summary.studySeconds)).font(.largeTitle.weight(.medium)).monospacedDigit()
                         .accessibilityIdentifier("monthStudyTotal")
                     Text("\(summary.recordedDayCount)日間 · \(summary.recordCount)回の記録 · 休憩\(summary.breakCount)回")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 8)
             } header: { Text("月間合計") }
+            .studyListRow()
             Section {
                 VStack(alignment: .leading, spacing: 16) {
                     StudyHistoryChart(periods: days, unit: .day, calendar: reports.calendar,
@@ -220,6 +230,7 @@ private struct MonthlyStudyDetailView: View {
                 }
                 .padding(.vertical, 8)
             } header: { Text("日別") }
+            .studyListRow()
             Section {
                 if let day = selectedDay {
                     LabeledContent("当日合計", value: StudyTimeText.duration(day.studySeconds))
@@ -239,7 +250,9 @@ private struct MonthlyStudyDetailView: View {
                     Text("\(monthNumber)月\(reports.calendar.component(.day, from: day.start))日の記録 · \(records.count)件")
                 } else { Text("この月の記録 · \(records.count)件") }
             }
+            .studyListRow()
         }
+        .studyListBackground()
         .navigationTitle("\(String(reports.calendar.component(.year, from: month)))年\(monthNumber)月")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -255,13 +268,13 @@ private struct StudyRecordRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint).padding(.top, 3)
+            Image(systemName: "checkmark.circle").foregroundStyle(.tint).padding(.top, 3)
             VStack(alignment: .leading, spacing: 5) {
                 Text(record.endedAt.formatted(date: .abbreviated, time: .shortened)).font(.subheadline)
                 Text("休憩 \(record.breakCount)回").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Text(StudyTimeText.duration(record.studySeconds)).font(.headline).monospacedDigit()
+            Text(StudyTimeText.duration(record.studySeconds)).font(.subheadline.weight(.semibold)).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 4)
@@ -278,11 +291,14 @@ private struct StudyRecordDetailView: View {
                     .accessibilityIdentifier("recordStudyDuration")
                 LabeledContent("休憩回数", value: "\(record.breakCount)回")
             }
+            .studyListRow()
             Section {
                 LabeledContent("開始", value: record.startedAt.formatted(.dateTime.year().month().day().hour().minute().second()))
                 LabeledContent("終了", value: record.endedAt.formatted(.dateTime.year().month().day().hour().minute().second()))
             } header: { Text("日時") }
+            .studyListRow()
         }
+        .studyListBackground()
         .navigationTitle("記録の詳細").navigationBarTitleDisplayMode(.inline)
     }
 }

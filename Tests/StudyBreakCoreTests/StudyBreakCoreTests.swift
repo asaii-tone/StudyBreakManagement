@@ -123,6 +123,32 @@ final class StudyBreakCoreTests: XCTestCase {
         XCTAssertEqual(archive.records.first?.breakCount, 2)
     }
 
+    func testWorkBlockResetsAtRestAndExcludesPausedAndBackgroundTime() throws {
+        try withStore { store, _ in
+            var archive = StudyArchive()
+            archive.session.start(at: origin)
+            archive.session.pause(at: date(20))
+            archive.session.start(at: date(35))
+            XCTAssertEqual(archive.session.workBlockSeconds(at: date(55)), 40)
+            archive.session.beginRest(duration: 30, at: date(55))
+            XCTAssertEqual(archive.session.workBlockSeconds(at: date(60)), 0)
+            archive.session.beginStudy(at: date(65))
+            archive.session.enterBackground(at: date(72), countsStudy: false)
+            try store.save(archive)
+
+            archive = try store.load()
+            archive.session.enterForeground(at: date(100))
+            XCTAssertEqual(archive.session.workBlockSeconds(at: date(105)), 12)
+            XCTAssertEqual(archive.session.studySeconds(at: date(105)), 52)
+            archive.session.beginRest(duration: 10, at: date(105))
+            XCTAssertTrue(archive.session.completeRestIfNeeded(at: date(125)))
+            XCTAssertEqual(archive.session.workBlockSeconds(at: date(125)), 0)
+            archive.session.start(at: date(130))
+            XCTAssertEqual(archive.session.workBlockSeconds(at: date(133)), 3)
+            XCTAssertEqual(archive.session.studySeconds(at: date(133)), 55)
+        }
+    }
+
     func testTimelineSurvivesRelaunchAndSeparatesWorkRestAndPauses() throws {
         try withStore { store, _ in
             var archive = StudyArchive()
@@ -307,6 +333,28 @@ final class StudyBreakCoreTests: XCTestCase {
             restored.session.start(at: date(50))
             XCTAssertTrue(restored.finishSession(at: date(60)))
             XCTAssertNotNil(restored.records.first?.timeline)
+        }
+    }
+
+    func testWorkTargetDefaultsForExistingArchivesAndUsesTheLatestBlock() throws {
+        try withStore { store, _ in
+            var archive = StudyArchive()
+            archive.session.start(at: origin)
+            archive.session.beginRest(duration: 15, at: date(90))
+            archive.session.beginStudy(at: date(100))
+            archive.session.pause(at: date(130))
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(archive)) as? [String: Any])
+            var oldSession = try XCTUnwrap(json["session"] as? [String: Any])
+            oldSession.removeValue(forKey: "studySecondsAtLastBreak")
+            json["session"] = oldSession
+            try JSONSerialization.data(withJSONObject: json).write(to: store.fileURL)
+
+            var restored = try store.load()
+            XCTAssertEqual(restored.settings.workDuration, 3_000)
+            XCTAssertEqual(restored.session.workBlockSeconds(at: date(130)), 30)
+            restored.settings.workDuration = 25 * 60
+            try store.save(restored)
+            XCTAssertEqual(try store.load(), restored)
         }
     }
 

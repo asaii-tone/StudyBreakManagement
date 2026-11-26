@@ -11,6 +11,8 @@
 		140B0DE272557FD854A6A931 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E51E7AE46784C07AF951EB98 /* PrivacyInfo.xcprivacy */; };
 		23803A773E2BCD812E66FD6D /* TimeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AAC2A8CFE3E8B9CA4C2C304 /* TimeManager.swift */; };
 		2AA9C46A9F1FC24A4B150AC6 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D00CE4C9CD05588F26D71A2 /* MainView.swift */; };
+		A1E4C32DF5B64A0187932CAF /* TimerArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A4267CCAAF430284039A9A /* TimerArtwork.swift */; };
+		B85F9501974A49C68CBA6FD6 /* StudyAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93994E8AE6284ADBB706C793 /* StudyAppearance.swift */; };
 		33D7D3363198DD0E0FCA7565 /* StudyArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF51B43DE58C3F53F9E0C5EA /* StudyArchive.swift */; };
 		3B2ACC207BBD35706C8D047F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8EA9A1C152C253AA57919C6E /* Assets.xcassets */; };
 		3EEA614B96F43C80D1F0837B /* PrivacyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EF1DB77C35EB15190318872 /* PrivacyView.swift */; };
@@ -37,6 +39,8 @@
 /* Begin PBXFileReference section */
 		09C237CC57C9FB3DB9E30078 /* StudyBreakManagementUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyBreakManagementUITests.swift; sourceTree = "<group>"; };
 		0D00CE4C9CD05588F26D71A2 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
+		84A4267CCAAF430284039A9A /* TimerArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerArtwork.swift; sourceTree = "<group>"; };
+		93994E8AE6284ADBB706C793 /* StudyAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyAppearance.swift; sourceTree = "<group>"; };
 		126A84002579289C009092F3 /* StudyBreakManagement.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StudyBreakManagement.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2EF1DB77C35EB15190318872 /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
 		2FAD566AB97C9CDEF9AAE9BD /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -108,6 +112,8 @@
 				C448D03F0237C7D28A96E642 /* StudyStore.swift */,
 				2EF1DB77C35EB15190318872 /* PrivacyView.swift */,
 				0D00CE4C9CD05588F26D71A2 /* MainView.swift */,
+				84A4267CCAAF430284039A9A /* TimerArtwork.swift */,
+				93994E8AE6284ADBB706C793 /* StudyAppearance.swift */,
 				93077D593FD0C010959BCFEF /* PickerView.swift */,
 				9005D0EBAB688D6245DDB500 /* ResultView.swift */,
 				B1EE441B7422BED96BC9EAF5 /* SettingView.swift */,
@@ -228,6 +234,8 @@
 				842AFC27F616257641C39A15 /* StudyStore.swift in Sources */,
 				3EEA614B96F43C80D1F0837B /* PrivacyView.swift in Sources */,
 				2AA9C46A9F1FC24A4B150AC6 /* MainView.swift in Sources */,
+				A1E4C32DF5B64A0187932CAF /* TimerArtwork.swift in Sources */,
+				B85F9501974A49C68CBA6FD6 /* StudyAppearance.swift in Sources */,
 				DB6213F0CB5B9E50730F2A4B /* PickerView.swift in Sources */,
 				C782B58725CA238574BA848A /* ResultView.swift in Sources */,
 				42571081365ADDB2FCC7A6DB /* SettingView.swift in Sources */,

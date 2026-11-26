@@ -10,7 +10,7 @@ struct MainView: View {
                     ActivityView(date: context.date)
                 }
             }
-                .tabItem { Label("作業", systemImage: "timer") }.tag(0)
+                .tabItem { Label("作業", systemImage: "pencil") }.tag(0)
             NavigationStack { ResultView() }
                 .tabItem { Label("記録", systemImage: "chart.bar.fill") }.tag(1)
             NavigationStack { SettingView() }
@@ -43,7 +43,13 @@ struct MainView: View {
 private struct ActivityView: View {
     @EnvironmentObject private var manager: TimeManager
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .largeTitle) private var clockSize = 54
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .largeTitle) private var clockSize = 56
+    @State private var recordedSessionID: UUID?
     let date: Date
 
     private var isRest: Bool { manager.session.mode == .rest }
@@ -52,12 +58,27 @@ private struct ActivityView: View {
     private var restProgress: Double {
         min(1, max(0, restSeconds / max(1, manager.session.restDuration)))
     }
+    private var workProgress: Double {
+        min(1, manager.session.workBlockSeconds(at: date) / manager.settings.workDuration)
+    }
+    private var workGoalReached: Bool { workProgress >= 1 }
+    private var suggestsBreak: Bool { !isRest && manager.session.isActive && workGoalReached }
+    private var animates: Bool { !reduceMotion && scenePhase == .active && manager.selectedTab == 0 }
+    private var isCounting: Bool { manager.session.status == .running && !manager.session.studySuspendedInBackground }
     private var color: Color { isRest ? Color("RestAccent") : .accentColor }
+    private var showsControlsInline: Bool {
+        dynamicTypeSize.isAccessibilitySize || (horizontalSizeClass == .regular && verticalSizeClass == .regular)
+    }
     private var buttonColor: Color {
         isRest ? Color(red: 0.60, green: 0.27, blue: 0.04)
             : Color(red: 0.086, green: 0.424, blue: 0.365)
     }
+    private var showsRecordingConfirmation: Bool {
+        guard let recordedSessionID, !manager.session.isActive else { return false }
+        return manager.archive.records.first?.id == recordedSessionID
+    }
     private var stateTitle: String {
+        if showsRecordingConfirmation { return "記録しました" }
         if manager.restDidFinish { return "休憩終了" }
         switch manager.session.status {
         case .idle: return "待機中"
@@ -65,6 +86,7 @@ private struct ActivityView: View {
         case .running: return isRest ? "休憩中" : "作業中"
         }
     }
+    private var statusColor: Color { manager.restDidFinish ? Color("RestAccent") : color }
     private var primaryTitle: String {
         if manager.session.status == .running { return "一時停止" }
         if manager.session.status == .idle { return "開始" }
@@ -72,68 +94,170 @@ private struct ActivityView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                VStack(spacing: 18) {
-                    Label(stateTitle, systemImage: isRest ? "cup.and.saucer.fill" : "timer")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(color)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(color.opacity(0.1), in: Capsule())
-                        .accessibilityIdentifier("timerState")
-                    ZStack {
-                        if isRest && manager.settings.progressBarOn {
-                            Circle().stroke(color.opacity(0.12), lineWidth: 8)
-                            Circle().trim(from: 0, to: restProgress)
-                                .stroke(color, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                        }
-                        VStack(spacing: 10) {
-                            Text(isRest ? "残り時間" : "作業時間")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                            Text(StudyTimeText.clock(isRest ? restSeconds : studySeconds,
-                                                     roundingUp: isRest))
-                                .font(.system(size: clockSize, weight: .medium, design: .rounded))
-                                .monospacedDigit().minimumScaleFactor(0.2).lineLimit(1)
-                                .contentTransition(.numericText())
-                                .accessibilityIdentifier("timerValue")
-                                .accessibilityLabel(isRest ? "休憩の残り時間" : "今回の作業時間")
-                                .accessibilityValue(StudyTimeText.duration(isRest ? ceil(restSeconds) : studySeconds))
-                        }
-                        .padding(22)
-                    }
-                    .frame(maxWidth: 260).aspectRatio(1, contentMode: .fit)
-                }
-                .padding(20).frame(maxWidth: .infinity)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 28))
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 16) {
+                    timerCard
 
-                if dynamicTypeSize.isAccessibilitySize { controls }
+                    if showsControlsInline { controls }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-                    MetricCard(title: isRest ? "今回の作業" : "休憩時間", value: isRest
-                               ? StudyTimeText.duration(studySeconds)
-                               : StudyTimeText.duration(manager.settings.restDuration), symbol: isRest ? "timer" : "cup.and.saucer")
-                    MetricCard(title: "累計", value: StudyTimeText.duration(manager.archive.totalStudySeconds), symbol: "chart.bar")
-                }
-                if let error = manager.notificationError {
-                    Label(error, systemImage: "bell.slash").font(.footnote).foregroundStyle(.secondary)
-                } else if isRest && manager.settings.notificationsOn && manager.notificationStatus == .denied {
-                    Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
-                        Label("通知オフ", systemImage: "bell.slash")
+                    metrics
+                    if let error = manager.notificationError {
+                        Label(error, systemImage: "bell.slash").font(.footnote).foregroundStyle(.secondary)
+                    } else if isRest && manager.settings.notificationsOn && manager.notificationStatus == .denied {
+                        Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
+                            Label("通知オフ", systemImage: "bell.slash")
+                        }
+                        .font(.footnote).foregroundStyle(.secondary)
                     }
-                    .font(.footnote).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 20).padding(.vertical, 24)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height,
+                       alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center)
             }
-            .frame(maxWidth: 640).padding(20).frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                controls.frame(maxWidth: 640).padding(16).frame(maxWidth: .infinity)
+            if !showsControlsInline {
+                controls.frame(maxWidth: 560).padding(16).frame(maxWidth: .infinity)
                     .background(.bar)
             }
         }
+        .background(StudyAppearance.canvas)
         .navigationTitle("作業")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var metrics: some View {
+        let columns = dynamicTypeSize >= .xxLarge ? [GridItem(.flexible())]
+            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible())]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+            MetricCard(title: isRest ? "今回の作業" : "休憩時間",
+                       value: StudyTimeText.duration(isRest ? studySeconds : manager.settings.restDuration),
+                       symbol: isRest ? "pencil" : "cup.and.saucer")
+            MetricCard(title: "累計", value: StudyTimeText.duration(manager.archive.totalStudySeconds), symbol: "chart.bar")
+        }
+    }
+
+    private var timerCard: some View {
+        VStack(spacing: 12) {
+            statusBadge
+
+            Group {
+                if isRest {
+                    restTimer.transition(.opacity)
+                } else {
+                    workTimer.transition(.opacity)
+                }
+            }
+            .animation(animates ? TimerMotion.changeMode : nil, value: isRest)
+        }
+        .padding(20).frame(maxWidth: .infinity)
+        .background { timerSurface }
+    }
+
+    private var statusBadge: some View {
+        let showsCheckmark = showsRecordingConfirmation || manager.restDidFinish
+        return HStack(spacing: 5) {
+            if showsCheckmark {
+                Image(systemName: "checkmark")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 36, height: 30)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .accessibilityHidden(true)
+            } else {
+                TimerStatusIcon(mode: manager.session.isActive ? manager.session.mode : nil,
+                                color: statusColor, animates: animates && isCounting)
+                    .transition(.opacity)
+            }
+            Text(stateTitle)
+                .contentTransition(.opacity)
+                .accessibilityIdentifier("timerState")
+        }
+        .font(.subheadline.weight(.medium)).foregroundStyle(statusColor)
+        .padding(.leading, 5).padding(.trailing, 12).padding(.vertical, 3)
+        .background(statusColor.opacity(0.075), in: Capsule())
+        .overlay { Capsule().strokeBorder(statusColor.opacity(0.16), lineWidth: 0.8) }
+        .animation(animates ? (showsCheckmark ? TimerMotion.reveal : TimerMotion.selection) : nil, value: stateTitle)
+    }
+
+    private var timerSurface: some View {
+        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        return shape.fill(StudyAppearance.surface)
+            .overlay {
+                shape.fill(RadialGradient(colors: [color.opacity(0.105), .clear], center: .topLeading,
+                                          startRadius: 12, endRadius: 445))
+            }
+            .overlay { shape.strokeBorder(StudyAppearance.rule, lineWidth: 0.8) }
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.19 : 0.05), radius: 17, y: 8)
+            .animation(animates ? TimerMotion.changeMode : nil, value: isRest)
+    }
+
+    private var clockValue: some View {
+        Text(StudyTimeText.clock(isRest ? restSeconds : studySeconds, roundingUp: isRest))
+            .font(.system(size: clockSize, weight: .regular))
+            .tracking(-0.75)
+            .monospacedDigit().minimumScaleFactor(0.2).lineLimit(1)
+            .contentTransition(.numericText())
+            .accessibilityIdentifier("timerValue")
+            .accessibilityLabel(isRest ? "休憩の残り時間" : "今回の作業時間")
+            .accessibilityValue(StudyTimeText.duration(isRest ? ceil(restSeconds) : studySeconds))
+    }
+
+    private var restTimer: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: 264)
+            .overlay {
+                ZStack {
+                    if manager.settings.progressBarOn {
+                        RestTimerDial(progress: restProgress, color: Color("RestAccent"), animates: animates)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(animates ? TimerMotion.changeMode : nil, value: isRest)
+            }
+            .overlay {
+                clockValue
+                    .overlay(alignment: .top) {
+                        Text("残り時間")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .alignmentGuide(.top) { $0.height + 9 }
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 24)
+            }
+    }
+
+    private var workTimer: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Text("作業時間").font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                WorkHourglass(progress: workProgress, animates: animates && isCounting && !workGoalReached,
+                              color: .accentColor, width: 22)
+                if workGoalReached {
+                    completionBadge.transition(.opacity)
+                }
+            }
+            .animation(animates ? TimerMotion.reveal : nil, value: workGoalReached)
+            clockValue
+        }
+        .padding(.top, 8).padding(.bottom, 12)
+    }
+
+    private var completionBadge: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "checkmark").font(.caption2.weight(.semibold))
+            Text("complete!!").font(.caption.weight(.medium))
+        }
+        .foregroundStyle(Color.accentColor)
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(Color.accentColor.opacity(0.08), in: Capsule())
+        .overlay { Capsule().strokeBorder(Color.accentColor.opacity(0.20), lineWidth: 0.8) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("作業時間の目安に達しました")
+        .accessibilityIdentifier("workGoalComplete")
     }
 
     private var controls: some View {
@@ -149,11 +273,18 @@ private struct ActivityView: View {
                     ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                 layout {
                     Button(action: manager.switchMode) {
-                        Label(isRest ? "作業に戻る" : "休憩", systemImage: isRest ? "timer" : "cup.and.saucer")
+                        Label(isRest ? "作業に戻る" : "休憩", systemImage: isRest ? "pencil" : "cup.and.saucer")
                             .frame(maxWidth: .infinity).padding(.vertical, 4)
                     }
-                    .tint(color).accessibilityIdentifier("switchMode")
-                    Button(action: manager.finish) {
+                    .tint(color)
+                    .overlay {
+                        if suggestsBreak {
+                            BreakButtonCue(color: color, animates: animates)
+                        }
+                    }
+                    .accessibilityHint(suggestsBreak ? "作業時間の目安に達しました" : "")
+                    .accessibilityIdentifier("switchMode")
+                    Button(action: finish) {
                         Text("終了して記録").frame(maxWidth: .infinity).padding(.vertical, 4)
                     }
                     .buttonStyle(.borderedProminent)
@@ -165,9 +296,17 @@ private struct ActivityView: View {
         }
         .disabled(!manager.storageAvailable)
     }
+
+    private func finish() {
+        let sessionID = manager.session.id
+        manager.finish()
+        guard manager.storageError == nil, manager.archive.records.first?.id == sessionID else { return }
+        recordedSessionID = sessionID
+        AccessibilityNotification.Announcement("記録しました").post()
+    }
 }
 
-struct MetricCard: View {
+private struct MetricCard: View {
     let title: String
     let value: String
     let symbol: String
@@ -175,11 +314,12 @@ struct MetricCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+            Text(value).font(.title3.weight(.medium)).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+        .background(StudyAppearance.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(StudyAppearance.rule, lineWidth: 0.8) }
         .accessibilityElement(children: .combine)
     }
 }

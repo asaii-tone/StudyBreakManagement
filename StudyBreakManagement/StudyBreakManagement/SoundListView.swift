@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SoundListView: View {
     @EnvironmentObject private var manager: TimeManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         List {
@@ -12,15 +13,18 @@ struct SoundListView: View {
                             Label(sound.name, systemImage: "speaker.wave.2")
                                 .foregroundStyle(.primary)
                             Spacer()
-                            if manager.settings.soundID == sound.id {
-                                Image(systemName: "checkmark").foregroundStyle(.tint)
-                            }
+                            Image(systemName: "checkmark").foregroundStyle(.tint)
+                                .opacity(manager.settings.soundID == sound.id ? 1 : 0)
+                                .animation(reduceMotion ? nil : TimerMotion.selection, value: manager.settings.soundID)
+                                .accessibilityHidden(true)
                         }
                     }
                     .accessibilityAddTraits(manager.settings.soundID == sound.id ? .isSelected : [])
                 }
             }
+            .studyListRow()
         }
+        .studyListBackground()
         .navigationTitle("アプリ内の音")
     }
 }

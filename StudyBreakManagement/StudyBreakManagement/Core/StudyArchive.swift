@@ -16,7 +16,10 @@ struct AlarmSound: Identifiable, Equatable, Sendable {
 }
 
 struct AppSettings: Codable, Equatable, Sendable {
+    static let durationRange: ClosedRange<TimeInterval> = 1...86_399
+
     var restDuration: TimeInterval = 600
+    private var configuredWorkDuration: TimeInterval?
     var alarmOn = true
     var vibrationOn = true
     var progressBarOn = true
@@ -24,6 +27,11 @@ struct AppSettings: Codable, Equatable, Sendable {
     var notificationsOn = true
     var keepsScreenAwake = false
     var soundID: UInt32 = 1151
+
+    var workDuration: TimeInterval {
+        get { configuredWorkDuration ?? 50 * 60 }
+        set { configuredWorkDuration = newValue }
+    }
 
     var soundName: String { AlarmSound.all.first { $0.id == soundID }?.name ?? "Beat" }
 }
@@ -78,7 +86,7 @@ struct StudyArchive: Codable, Equatable, Sendable {
         if values.count > 1 { archive.totalStudySeconds = number(values[1]) ?? 0 }
         let savedRest = [number(defaults.object(forKey: "maxValue")),
                          values.count > 2 ? number(values[2]) : nil]
-            .compactMap { $0 }.first { (1...86_399).contains($0) }
+            .compactMap { $0 }.first { AppSettings.durationRange.contains($0) }
         if let savedRest {
             archive.settings.restDuration = savedRest
         }

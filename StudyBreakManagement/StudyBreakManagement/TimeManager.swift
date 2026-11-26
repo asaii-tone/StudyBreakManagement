@@ -117,9 +117,9 @@ final class TimeManager: ObservableObject {
         })
     }
 
-    func setRestDuration(_ duration: TimeInterval) {
-        guard storageAvailable, duration.isFinite, (1...86_399).contains(duration) else { return }
-        archive.settings.restDuration = duration
+    func setDuration(_ duration: TimeInterval, for keyPath: WritableKeyPath<AppSettings, TimeInterval>) {
+        guard storageAvailable, AppSettings.durationRange.contains(duration) else { return }
+        archive.settings[keyPath: keyPath] = duration
         persist()
     }
 
